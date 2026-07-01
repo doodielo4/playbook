@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f1a0f">
+<title>Football Play Diagrammer</title>
+<style>
+/* ─── Reset ─────────────────────────────────────── */
+*{box-sizing:border-box;margin:0;padding:0;
+  -webkit-tap-highlight-color:transparent;
+  -webkit-touch-callout:none;}
+html,body{
+  width:100%;height:100%;overflow:hidden;background:#0f1a0f;
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  /* Prevent iOS rubber-band on the root */
+  position:fixed;
+}
+
+/* ─── App shell ──────────────────────────────────── */
+#app{
+  display:flex;flex-direction:column;
+  width:100%;height:100%;
+  background:#1a2a1a;
+  overflow:hidden;
+  user-select:none;-webkit-user-select:none;
+  /* Safe-area (notch / home-bar) */
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  padding-left:env(safe-area-inset-left,0px);
+  padding-right:env(safe-area-inset-right,0px);
+}
+
+/* ─── Toolbar ────────────────────────────────────── */
+#toolbar{
+  display:flex;align-items:center;gap:4px;
+  padding:6px 10px;
+  background:#0f1a0f;
+  border-bottom:1px solid #2d4a2d;
+  flex-wrap:wrap;
+  flex-shrink:0;
+  /* Prevent scroll bleed on the toolbar itself */
+  overflow:hidden;
+}
+/* iPad landscape / tablet ≥ 768px — keep single row */
+@media(min-width:768px){
+  #toolbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;}
+  #toolbar::-webkit-scrollbar{height:0;}
+}
+/* Phone < 600px — allow horizontal scroll, hide scrollbar */
+@media(max-width:599px){
+  #toolbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:5px 8px;gap:3px;}
+  #toolbar::-webkit-scrollbar{display:none;}
+}
+
+#toolbar button,#toolbar select{
+  font-size:13px;padding:0 10px;height:36px;
+  border-radius:7px;border:1px solid #3a5a3a;
+  background:#1e321e;color:#c8e0c8;
+  cursor:pointer;transition:background .12s;
+  white-space:nowrap;flex-shrink:0;
+  /* iOS: remove native styling */
+  -webkit-appearance:none;appearance:none;
+  touch-action:manipulation;
+}
+#toolbar button:hover,#toolbar button:active{background:#2a462a;}
+#toolbar button.active{background:#3a6a3a;border-color:#5a9a5a;color:#fff;}
+#toolbar select{padding:0 6px;min-width:68px;}
+.tool-group{
+  display:flex;gap:3px;align-items:center;
+  padding-right:6px;border-right:1px solid #2d4a2d;flex-shrink:0;
+}
+.tool-group:last-child{border-right:none;padding-right:0;}
+.tg-label{font-size:12px;color:#6a9a6a;white-space:nowrap;flex-shrink:0;}
+
+/* Color dots */
+.color-dot{
+  width:26px;height:26px;border-radius:50%;
+  cursor:pointer;border:2px solid transparent;flex-shrink:0;
+  touch-action:manipulation;
+}
+.color-dot.selected{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,0.3);}
+@media(max-width:599px){
+  .color-dot{width:22px;height:22px;}
+}
+
+/* ─── Main area ──────────────────────────────────── */
+#main-area{display:flex;flex:1;overflow:hidden;min-height:0;}
+
+/* ─── Field ──────────────────────────────────────── */
+#field-wrap{
+  position:relative;flex:1;overflow:hidden;
+  /* Critical: prevent ALL default touch behaviors on the canvas area */
+  touch-action:none;
+}
+#field{position:absolute;inset:0;}
+canvas{
+  position:absolute;top:0;left:0;
+  /* DO NOT set width/height here — JS handles hi-DPI sizing */
+  image-rendering:auto;
+}
+#c-field{z-index:1;}
+#c-off  {z-index:2;}
+#c-def  {z-index:3;}
+#c-draw {z-index:4;}
+#c-hit  {z-index:5;cursor:default;}
+
+/* Text overlay — above all canvases */
+#text-layer{
+  position:absolute;inset:0;
+  pointer-events:none;  /* layer passes through; .tbox-wrap catches events */
+  z-index:20;
+  overflow:visible;
+}
+
+/* ─── Sidebar ────────────────────────────────────── */
+#sidebar{
+  width:210px;background:#0f1a0f;
+  border-left:1px solid #2d4a2d;
+  display:flex;flex-direction:column;
+  overflow:hidden;flex-shrink:0;
+  transition:transform .25s ease;
+}
+/* iPad mini / smaller tablets */
+@media(max-width:900px) and (min-width:600px){
+  #sidebar{width:185px;}
+}
+/* Phone — sidebar slides in from right */
+@media(max-width:599px){
+  #sidebar{
+    position:fixed;right:0;top:0;bottom:0;
+    width:240px;z-index:800;
+    transform:translateX(100%);
+    box-shadow:-6px 0 24px rgba(0,0,0,.7);
+    /* Override safe-area on right edge */
+    border-left:none;
+  }
+  #sidebar.open{transform:translateX(0);}
+}
+
+#sidebar-inner{
+  flex:1;overflow-y:auto;overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain;
+  /* Prevent sidebar scroll from reaching the field canvas */
+  touch-action:pan-y;
+}
+.sidebar-hd{
+  font-size:11px;color:#6a9a6a;
+  text-transform:uppercase;letter-spacing:.07em;
+  padding:12px 12px 6px;
+}
+
+/* Folder rows — 44px min-height (Apple HIG tap target) */
+.f-row{
+  display:flex;align-items:center;
+  border-radius:7px;margin:2px 5px;
+  min-height:44px;cursor:pointer;
+  /* Allow vertical scroll on sidebar, but don't block taps */
+  touch-action:manipulation;
+}
+.f-row:active{background:#253f25;}
+.f-root{background:#192e19;}
+.f-root:active{background:#253f25;}
+.f-sub{background:#131f13;}
+.f-sub:active{background:#1e321e;}
+.f-chevron{font-size:10px;color:#5a8a5a;width:16px;text-align:center;flex-shrink:0;padding-left:4px;}
+.f-icon{font-size:13px;flex-shrink:0;padding:0 4px;}
+.f-name{flex:1;font-size:13px;color:#c8e0c8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px;}
+.f-count{font-size:10px;color:#4a7a4a;flex-shrink:0;padding:0 3px;}
+.f-menu-btn{
+  font-size:20px;color:#5a8a5a;background:none;border:none;cursor:pointer;
+  min-width:38px;min-height:44px;
+  display:flex;align-items:center;justify-content:center;
+  padding:0 8px 0 2px;border-radius:4px;
+  touch-action:manipulation;flex-shrink:0;
+}
+.f-menu-btn:active{background:#2a4a2a;color:#c8e0c8;}
+
+/* Play rows */
+.play-row{
+  display:flex;align-items:center;
+  border-radius:5px;margin:1px 5px;
+  min-height:40px;
+  touch-action:manipulation;
+}
+.play-row:active{background:#1a2e1a;}
+.play-row.active .play-rname{color:#7adf7a;}
+.play-rname{
+  flex:1;font-size:12px;color:#9abf9a;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  padding:10px 2px 10px 4px;cursor:pointer;
+}
+.play-menu-btn{
+  font-size:18px;color:#5a7a5a;background:none;border:none;cursor:pointer;
+  min-width:36px;min-height:40px;
+  display:flex;align-items:center;justify-content:center;
+  padding:0 8px 0 2px;border-radius:4px;
+  touch-action:manipulation;flex-shrink:0;
+}
+.play-menu-btn:active{background:#2a4a2a;color:#c8e0c8;}
+
+/* Context menu */
+.ctx-menu{
+  position:fixed;background:#162816;border:1px solid #3a5a3a;
+  border-radius:13px;z-index:5000;
+  min-width:172px;
+  box-shadow:0 8px 40px rgba(0,0,0,.9);overflow:hidden;
+}
+.ctx-menu button{
+  display:block;width:100%;text-align:left;
+  padding:14px 18px;font-size:15px;color:#c8e0c8;
+  background:none;border:none;cursor:pointer;
+  touch-action:manipulation;min-height:48px;
+}
+.ctx-menu button:active{background:#2a462a;}
+.ctx-sep{height:1px;background:#2d4a2d;margin:3px 0;}
+.ctx-danger{color:#ff9a9a!important;}
+.ctx-danger:active{background:#5a1a1a!important;}
+
+/* Sidebar footer */
+.sidebar-footer{
+  padding:8px;border-top:1px solid #1e321e;
+  flex-shrink:0;display:flex;gap:4px;
+}
+.sidebar-footer button{
+  flex:1;font-size:12px;padding:0;height:40px;
+  border-radius:7px;border:1px solid #3a5a3a;
+  background:#1e321e;color:#c8e0c8;cursor:pointer;
+  touch-action:manipulation;
+  -webkit-appearance:none;
+}
+.sidebar-footer button:active{background:#2a462a;}
+
+/* Sidebar overlay (phone) */
+#sidebar-overlay{
+  display:none;position:fixed;inset:0;
+  background:rgba(0,0,0,.55);z-index:799;
+}
+#sidebar-overlay.open{display:block;}
+
+/* Status bar */
+#status{
+  font-size:11px;color:#5a8a5a;
+  padding:4px 8px;background:#0c160c;
+  border-top:1px solid #1e321e;
+  text-align:center;flex-shrink:0;
+  min-height:22px;
+}
+
+/* ─── Modal ──────────────────────────────────────── */
+#modal-bg{
+  display:none;position:fixed;inset:0;
+  background:rgba(0,0,0,.88);z-index:6000;
+  align-items:flex-end;justify-content:center;
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+/* On tablet/desktop center it */
+@media(min-width:600px){
+  #modal-bg{align-items:center;padding-bottom:0;}
+}
+#modal-bg.open{display:flex;}
+#modal{
+  background:#1a2a1a;border:1px solid #3a5a3a;
+  border-radius:18px 18px 0 0;
+  padding:22px;width:100%;max-width:460px;
+  max-height:88vh;overflow-y:auto;
+  -webkit-overflow-scrolling:touch;
+}
+@media(min-width:600px){
+  #modal{border-radius:18px;width:90%;max-width:400px;}
+}
+#modal h3{color:#c8e0c8;font-size:17px;margin-bottom:14px;}
+#modal input,#modal select,#modal textarea{
+  width:100%;padding:12px;border-radius:9px;
+  border:1px solid #3a5a3a;background:#0f1a0f;color:#c8e0c8;
+  font-size:16px;/* 16px prevents iOS auto-zoom */
+  margin-bottom:12px;outline:none;font-family:inherit;
+  -webkit-appearance:none;appearance:none;
+  min-height:48px;
+}
+#modal input:focus,#modal textarea:focus{border-color:#5a9a5a;}
+#modal textarea{resize:vertical;min-height:72px;font-size:15px;}
+.modal-row{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;}
+.modal-row label{font-size:12px;color:#6a9a6a;display:block;margin-bottom:5px;}
+.modal-row>div{flex:1;min-width:110px;}
+.modal-btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;}
+.modal-btns button{
+  padding:0 22px;height:48px;border-radius:9px;
+  border:1px solid #3a5a3a;font-size:15px;cursor:pointer;
+  touch-action:manipulation;-webkit-appearance:none;
+}
+.btn-cancel{background:#1e321e;color:#c8e0c8;}
+.btn-ok{background:#2a6a2a;color:#fff;border-color:#3a9a3a;}
+.btn-danger{background:#6a1a1a;color:#ffc0c0;border-color:#9a3a3a;}
+
+/* ─── Text boxes ─────────────────────────────────── */
+.tbox-wrap{
+  position:absolute;z-index:200;
+  touch-action:none;cursor:move;
+  pointer-events:all;  /* catches all pointer events above canvases */
+}
+.tbox-wrap.selected .tbox-inner{
+  outline:2px dashed rgba(255,255,255,0.55);
+  border-radius:4px;
+}
+.tbox-inner{
+  padding:5px 8px;border-radius:4px;
+  font-family:inherit;font-weight:700;
+  white-space:pre-wrap;word-break:break-word;
+  min-width:32px;min-height:24px;line-height:1.35;
+  pointer-events:none;/* inner doesn't eat events — wrap does */
+}
+.tbox-del{
+  position:absolute;top:-13px;right:-13px;
+  width:28px;height:28px;border-radius:50%;
+  background:#6a1a1a;border:2px solid #ff5555;
+  color:#ff9a9a;font-size:16px;line-height:24px;
+  text-align:center;cursor:pointer;display:none;
+  touch-action:manipulation;pointer-events:all;
+}
+.tbox-wrap.selected .tbox-del{display:block;}
+.tbox-resize{
+  position:absolute;bottom:-9px;right:-9px;
+  width:20px;height:20px;
+  background:#3a6a3a;border:2px solid #5a9a5a;border-radius:4px;
+  cursor:se-resize;display:none;touch-action:none;pointer-events:all;
+}
+.tbox-wrap.selected .tbox-resize{display:block;}
+
+/* Save flash */
+#save-ind{
+  position:fixed;top:14px;right:14px;
+  background:#2a6a2a;color:#aaffaa;font-size:12px;
+  padding:6px 14px;border-radius:20px;
+  opacity:0;transition:opacity .3s;
+  pointer-events:none;z-index:4000;
+}
+#save-ind.show{opacity:1;}
+</style>
+</head>
+<body>
+<div id="app">
+
+ <!-- ── Toolbar ── -->
+ <div id="toolbar">
+  <div class="tool-group">
+   <button id="btn-select" class="active">✥ Select</button>
+   <button id="btn-draw">✏ Draw</button>
+   <button id="btn-erase">⌫ Erase</button>
+   <button id="btn-clear-draw">✕ Lines</button>
+  </div>
+  <div class="tool-group">
+   <button id="btn-toggle-defense" class="active">🛡 Defense On</button>
+   <button id="btn-reset-defense">↺ Def</button>
+  </div>
+  <div class="tool-group">
+   <span class="tg-label">Color:</span>
+   <div style="display:flex;gap:5px;align-items:center;">
+    <div class="color-dot selected" data-color="#3b82f6" style="background:#3b82f6;" title="Blue"></div>
+    <div class="color-dot" data-color="#22c55e" style="background:#22c55e;" title="Green"></div>
+    <div class="color-dot" data-color="#ef4444" style="background:#ef4444;" title="Red"></div>
+    <div class="color-dot" data-color="#a855f7" style="background:#a855f7;" title="Purple"></div>
+    <div class="color-dot" data-color="#f97316" style="background:#f97316;" title="Orange"></div>
+    <div class="color-dot" data-color="#111111" style="background:#111;border-color:#555;" title="Black"></div>
+    <div class="color-dot" data-color="#ffffff" style="background:#fff;" title="White"></div>
+   </div>
+  </div>
+  <div class="tool-group">
+   <span class="tg-label">Line:</span>
+   <select id="line-style">
+    <option value="solid">Solid</option>
+    <option value="dashed">Dashed</option>
+    <option value="dotted">Dotted</option>
+   </select>
+  </div>
+  <div class="tool-group">
+   <button id="btn-add-text">T+ Text</button>
+  </div>
+  <div class="tool-group">
+   <button id="btn-save-play">💾 Save</button>
+   <button id="btn-new-play">＋ New</button>
+   <!-- Phone only: playbook toggle -->
+   <button id="btn-sidebar-toggle" aria-label="Playbook">📋</button>
+  </div>
+ </div>
+
+ <!-- ── Main area ── -->
+ <div id="main-area">
+  <div id="field-wrap">
+   <div id="field">
+    <canvas id="c-field"></canvas>
+    <canvas id="c-off"></canvas>
+    <canvas id="c-def"></canvas>
+    <canvas id="c-draw"></canvas>
+    <canvas id="c-hit"></canvas>
+   </div>
+   <div id="text-layer"></div>
+  </div>
+
+  <div id="sidebar">
+   <div id="sidebar-inner">
+    <div class="sidebar-hd">Playbook</div>
+    <div id="folders-list"></div>
+   </div>
+   <div class="sidebar-footer">
+    <button id="btn-add-folder">+ Folder</button>
+   </div>
+  </div>
+ </div>
+
+ <div id="status">Select — double-tap any player to move freely</div>
+</div>
+
+<!-- Sidebar overlay (phone) -->
+<div id="sidebar-overlay"></div>
+
+<!-- ── Modal ── -->
+<div id="modal-bg">
+ <div id="modal">
+  <h3 id="modal-title"></h3>
+  <textarea id="modal-textarea" style="display:none;" rows="3" placeholder="Text content…"></textarea>
+  <input id="modal-input" autocomplete="off" spellcheck="false"/>
+  <select id="modal-sel1" style="display:none;"></select>
+  <div class="modal-row" id="modal-text-opts" style="display:none;">
+   <div>
+    <label>Font size</label>
+    <select id="modal-font-size">
+     <option value="14">Small</option>
+     <option value="18" selected>Medium</option>
+     <option value="24">Large</option>
+     <option value="32">X-Large</option>
+    </select>
+   </div>
+   <div>
+    <label>Color</label>
+    <select id="modal-text-color">
+     <option value="#3b82f6">Blue</option>
+     <option value="#22c55e">Green</option>
+     <option value="#ef4444">Red</option>
+     <option value="#a855f7">Purple</option>
+     <option value="#f97316">Orange</option>
+     <option value="#111111">Black</option>
+     <option value="#ffffff" selected>White</option>
+    </select>
+   </div>
+  </div>
+  <div id="modal-move-row" style="display:none;">
+   <label style="font-size:12px;color:#6a9a6a;display:block;margin-bottom:5px;">Move to folder</label>
+   <select id="modal-sel2"></select>
+  </div>
+  <div class="modal-btns">
+   <button class="btn-cancel" id="modal-cancel">Cancel</button>
+   <button class="btn-ok" id="modal-ok">OK</button>
+  </div>
+ </div>
+</div>
+
+<div id="ctx-menu" class="ctx-menu" style="display:none;"></div>
+<div id="save-ind">✓ Saved</div>
+
+<script>
+'use strict';
+// ════════════════════════════════════════════════
+// Hi-DPI canvas setup
+// ════════════════════════════════════════════════
+const DPR = Math.min(window.devicePixelRatio || 1, 3); // cap at 3× to save memory
+
+const cField = document.getElementById('c-field');
+const cOff   = document.getElementById('c-off');
+const cDef   = document.getElementById('c-def');
+const cDraw  = document.getElementById('c-draw');
+const cHit   = document.getElementById('c-hit');
+const fCtx   = cField.getContext('2d');
+const oCtx   = cOff.getContext('2d');
+const defCtx = cDef.getContext('2d');
+const dCtx   = cDraw.getContext('2d');
+const fieldWrap = document.getElementById('field-wrap');
+const textLayer = document.getElementById('text-layer');
+
+// Logical (CSS-pixel) dimensions
+let W = 0, H = 0;
+
+function setupCanvas(canvas, w, h) {
+  const pw = Math.round(w * DPR);
+  const ph = Math.round(h * DPR);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width  = pw;
+    canvas.height = ph;
+  }
+  canvas.style.width  = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+
+function resize() {
+  const r = fieldWrap.getBoundingClientRect();
+  W = Math.round(r.width);
+  H = Math.round(r.height);
+  [cField, cOff, cDef, cDraw, cHit].forEach(c => setupCanvas(c, W, H));
+  drawField(); drawPaths(); drawPlayers();
+}
+
+// ── Field geometry ────────────────────────────────
+const VISIBLE_YDS = 25;
+function fieldMetrics() {
+  const top    = H * 0.04;
+  const bot    = H * 0.98;
+  const yardPx = (bot - top) / VISIBLE_YDS;
+  const losYp  = top + 15 * yardPx;  // LOS = 10 yds from bottom
+  return {top, bot, yardPx, losYp};
+}
+function losY() { return fieldMetrics().losYp; }
+function olCX() { return W / 2 + olCenterX; }
+
+// ── Sizing helpers ────────────────────────────────
+function olSp()    { return Math.min(W * 0.065, 40); }
+function skillSz() { return Math.min(W * 0.05,  28); }
+function olSz()    { return Math.min(W * 0.033, 20); }
+function defSz()   { return Math.min(W * 0.028, 16); }
+
+// ── Input state ───────────────────────────────────
+let tool       = 'select';
+let drawColor  = '#3b82f6';
+let lineStyle  = 'solid';
+let isDown     = false;
+let curPath    = [];
+let paths      = [];
+let dragP      = null, dragOX = 0, dragOY = 0;
+let lastTap    = {};
+let olDragging = false, olDragStartX = 0, olOffsetX = 0;
+let olCenterX  = 0;
+let textBoxes  = [];
+let selectedTB = null;
+
+const PC  = {H:'#3b82f6',F:'#22c55e',X:'#ef4444',Q:'#a855f7',Z:'#f97316',Y:'#111111'};
+const OLC = '#ffffff';
+
+// ── App state ─────────────────────────────────────
+let S = {
+  players:[], defPlayers:[], defenseOn:true,
+  folders:[
+    {id:'f1',name:'Formations',parentId:null},
+    {id:'f2',name:'Plays',parentId:null}
+  ],
+  plays:[], activePlay:null, openFolders:[]
+};
+
+// ════════════════════════════════════════════════
+// Field drawing
+// ════════════════════════════════════════════════
+function drawField() {
+  fCtx.clearRect(0, 0, W, H);
+  const {top, bot, yardPx, losYp} = fieldMetrics();
+
+  // Alternating grass bands
+  for (let i = 0; i < VISIBLE_YDS; i++) {
+    fCtx.fillStyle = i%2===0 ? '#2a5520' : '#275018';
+    fCtx.fillRect(0, top + i*yardPx, W, yardPx);
+  }
+
+  // Yard lines
+  fCtx.setLineDash([]);
+  for (let y = 0; y <= VISIBLE_YDS; y++) {
+    const yp = top + y*yardPx, is5 = y%5===0;
+    fCtx.strokeStyle = is5 ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.12)';
+    fCtx.lineWidth   = is5 ? 1.6 : 0.7;
+    fCtx.beginPath(); fCtx.moveTo(0, yp); fCtx.lineTo(W, yp); fCtx.stroke();
+  }
+
+  // NFHS Hash marks (53'4" from sideline = 33.33% of field width)
+  const hL = W*0.3333, hR = W*0.6667, hmH = Math.max(5, W*0.016);
+  fCtx.strokeStyle = 'rgba(255,255,255,0.62)'; fCtx.lineWidth = 1.8;
+  for (let y = 0; y <= VISIBLE_YDS; y++) {
+    const yp = top + y*yardPx;
+    fCtx.beginPath(); fCtx.moveTo(hL-hmH, yp); fCtx.lineTo(hL+hmH, yp); fCtx.stroke();
+    fCtx.beginPath(); fCtx.moveTo(hR-hmH, yp); fCtx.lineTo(hR+hmH, yp); fCtx.stroke();
+  }
+
+  // Sidelines
+  fCtx.strokeStyle = 'rgba(255,255,255,0.50)'; fCtx.lineWidth = 2.5; fCtx.setLineDash([]);
+  fCtx.beginPath(); fCtx.moveTo(2, top); fCtx.lineTo(2, bot); fCtx.stroke();
+  fCtx.beginPath(); fCtx.moveTo(W-2, top); fCtx.lineTo(W-2, bot); fCtx.stroke();
+
+  // Yard numbers — rotated 90°, one digit each side of yard line, read from sideline inward
+  const numSz    = Math.max(14, Math.min(W*0.033, 26));
+  const numCL    = W * 0.175;   // between left sideline and left hash
+  const numCR    = W * 0.825;   // between right hash and right sideline
+  const digitGap = numSz * 0.68;
+  fCtx.fillStyle = 'rgba(255,255,255,0.95)';
+  fCtx.font      = `bold ${numSz}px system-ui`;
+  fCtx.textAlign = 'center'; fCtx.textBaseline = 'middle';
+
+  [{yi:5,label:'30'},{yi:10,label:'40'},{yi:15,label:'50'},{yi:20,label:'40'}].forEach(({yi,label}) => {
+    const yp = top + yi*yardPx;
+    const d0 = label[0], d1 = label[1];
+    // Left side — rotated -90° + scale(-1,-1), d0 above line, d1 below
+    fCtx.save(); fCtx.translate(numCL, yp); fCtx.rotate(-Math.PI/2); fCtx.scale(-1,-1);
+    fCtx.fillText(d0, -digitGap, 0); fCtx.fillText(d1, digitGap, 0); fCtx.restore();
+    // Right side — rotated +90° + scale(-1,-1), d0 above line, d1 below
+    fCtx.save(); fCtx.translate(numCR, yp); fCtx.rotate(Math.PI/2); fCtx.scale(-1,-1);
+    fCtx.fillText(d0, -digitGap, 0); fCtx.fillText(d1, digitGap, 0); fCtx.restore();
+  });
+
+  // LOS
+  fCtx.strokeStyle = 'rgba(255,255,170,0.85)'; fCtx.lineWidth = 2.2; fCtx.setLineDash([10,7]);
+  fCtx.beginPath(); fCtx.moveTo(0, losYp); fCtx.lineTo(W, losYp); fCtx.stroke();
+  fCtx.setLineDash([]);
+  fCtx.fillStyle = 'rgba(255,255,160,0.70)'; fCtx.font = 'bold 11px system-ui';
+  fCtx.textAlign = 'left'; fCtx.textBaseline = 'bottom';
+  fCtx.fillText('LOS', 5, losYp-2);
+}
+
+// ════════════════════════════════════════════════
+// Players
+// ════════════════════════════════════════════════
+function initPlayers() {
+  const ly=losY(), cx=olCX(), sp=olSp(), olY=ly+H*0.018;
+  S.players = [];
+  ['LT','LG','C','RG','RT'].forEach((sub,i) =>
+    S.players.push({type:'OL',sub,x:cx+sp*(i-2),y:olY}));
+  [{label:'Q',x:cx,        y:olY+H*0.077},
+   {label:'H',x:cx-sp*0.8, y:olY+H*0.155},
+   {label:'F',x:cx+sp*0.8, y:olY+H*0.155},
+   {label:'X',x:cx-W*0.38, y:olY},
+   {label:'Z',x:cx+W*0.38, y:olY},
+   {label:'Y',x:cx+sp*3.7, y:olY}]
+  .forEach(s => S.players.push({type:'skill',label:s.label,x:s.x,y:s.y}));
+  if (S.defPlayers.length === 0) S.defPlayers = getDefLayout();
+}
+function repositionOL() {
+  const ly=losY(), cx=olCX(), sp=olSp(), olY=ly+H*0.018;
+  S.players.filter(p=>p.type==='OL').forEach((p,i) => { p.x=cx+sp*(i-2); p.y=olY; });
+}
+function getDefLayout() {
+  const ly=losY(), sp=olSp(), ow=sp*4;
+  const spread = (n,y,w,sub) => {
+    const o=[];
+    for(let i=0;i<n;i++) o.push({x:W/2+(n===1?0:w*(i-(n-1)/2)/(n-1)),y,sub});
+    return o;
+  };
+  return [...spread(4,ly-H*0.068,ow*1.05,'DL'),
+          ...spread(3,ly-H*0.148,ow*1.50,'LB'),
+          ...spread(2,ly-H*0.240,ow*1.30,'DB'),
+          ...spread(2,ly-H*0.335,ow*2.00,'DB')];
+}
+function resetDefensePositions() { S.defPlayers = getDefLayout(); }
+
+function drawOffense() {
+  oCtx.clearRect(0, 0, W, H);
+  const sz = olSz();
+  S.players.filter(p=>p.type==='OL').forEach(p => {
+    oCtx.save(); oCtx.strokeStyle='#e0e0e0'; oCtx.lineWidth=2.5;
+    if (p.sub==='C') oCtx.strokeRect(p.x-sz*0.62,p.y-sz*0.62,sz*1.24,sz*1.24);
+    else { oCtx.beginPath(); oCtx.arc(p.x,p.y,sz*0.62,0,Math.PI*2); oCtx.stroke(); }
+    oCtx.restore();
+  });
+  const ssz = skillSz();
+  S.players.filter(p=>p.type==='skill').forEach(p => {
+    oCtx.save();
+    const col = PC[p.label] || '#fff';
+    oCtx.font=`bold ${ssz}px system-ui`; oCtx.textAlign='center'; oCtx.textBaseline='middle';
+    oCtx.strokeStyle = p.label==='Y'?'rgba(255,255,255,0.75)':'rgba(0,0,0,0.65)';
+    oCtx.lineWidth=3.5; oCtx.strokeText(p.label,p.x,p.y);
+    oCtx.fillStyle=col; oCtx.fillText(p.label,p.x,p.y);
+    if (dragP===p) {
+      oCtx.beginPath(); oCtx.arc(p.x,p.y,ssz*0.85,0,Math.PI*2);
+      oCtx.strokeStyle='rgba(255,255,255,0.4)'; oCtx.lineWidth=1.5; oCtx.stroke();
+    }
+    oCtx.restore();
+  });
+}
+function drawDefense() {
+  defCtx.clearRect(0, 0, W, H);
+  if (!S.defenseOn) return;
+  const dsz = defSz();
+  S.defPlayers.forEach(p => {
+    defCtx.save();
+    defCtx.beginPath(); defCtx.arc(p.x,p.y,dsz*0.82,0,Math.PI*2);
+    defCtx.fillStyle='#111'; defCtx.strokeStyle='#777'; defCtx.lineWidth=2;
+    defCtx.fill(); defCtx.stroke();
+    if (dragP===p) {
+      defCtx.beginPath(); defCtx.arc(p.x,p.y,dsz*1.3,0,Math.PI*2);
+      defCtx.strokeStyle='rgba(255,255,255,0.35)'; defCtx.lineWidth=1.5; defCtx.stroke();
+    }
+    defCtx.restore();
+  });
+}
+function drawPlayers() { drawOffense(); drawDefense(); }
+
+// ════════════════════════════════════════════════
+// Drawing
+// ════════════════════════════════════════════════
+function drawSeg(ctx, pts, color, style, width) {
+  if (pts.length < 2) return;
+  ctx.strokeStyle=color; ctx.lineWidth=width||2.5; ctx.lineCap='round'; ctx.lineJoin='round';
+  if      (style==='dashed') ctx.setLineDash([10,7]);
+  else if (style==='dotted') ctx.setLineDash([2,6]);
+  else                       ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y);
+  for (let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x,pts[i].y);
+  ctx.stroke(); ctx.setLineDash([]);
+}
+function drawPaths() {
+  dCtx.clearRect(0,0,W,H); dCtx.save();
+  paths.forEach(p => drawSeg(dCtx,p.points,p.color,p.style,p.width));
+  if (curPath.length>=2) drawSeg(dCtx,curPath,drawColor,lineStyle,2.5);
+  dCtx.restore();
+}
+
+// Color snap — only if stroke STARTS on a player
+const SNAP_R = () => skillSz() * 1.8;
+function colorForStart(x,y) {
+  for (const p of S.players.filter(q=>q.type==='OL'))
+    if (Math.hypot(p.x-x,p.y-y)<SNAP_R()) return OLC;
+  let near=null, nd=Infinity;
+  for (const p of S.players.filter(q=>q.type==='skill')) {
+    const d=Math.hypot(p.x-x,p.y-y); if(d<nd){nd=d;near=p;}
+  }
+  if (near && nd<SNAP_R()) return PC[near.label]||drawColor;
+  return null;
+}
+function syncDots(col) {
+  document.querySelectorAll('.color-dot').forEach(d=>d.classList.toggle('selected',d.dataset.color===col));
+}
+
+// ════════════════════════════════════════════════
+// Text boxes
+// ════════════════════════════════════════════════
+function addTextBox(text, fontSize, color, x, y, w) {
+  const id = 'tb'+Date.now()+Math.random().toString(36).slice(2);
+  const tb = {id, text, fontSize:fontSize||18, color:color||'#ffffff', x:x||W*0.3, y:y||H*0.4, w:w||150};
+  textBoxes.push(tb);
+  renderTextBox(tb);
+  return tb;
+}
+function renderTextBox(tb) {
+  if (tb.el) tb.el.remove();
+
+  const wrap = document.createElement('div');
+  wrap.className = 'tbox-wrap';
+  wrap.dataset.id = tb.id;
+  wrap.style.left  = tb.x + 'px';
+  wrap.style.top   = tb.y + 'px';
+  wrap.style.width = tb.w + 'px';
+
+  const inner = document.createElement('div');
+  inner.className = 'tbox-inner';
+  inner.style.cssText = `font-size:${tb.fontSize}px;color:${tb.color};width:100%;`;
+  inner.textContent = tb.text;
+
+  const del = document.createElement('div');
+  del.className = 'tbox-del';
+  del.textContent = '×';
+  del.addEventListener('pointerdown', e => {
+    e.stopPropagation(); e.preventDefault();
+    removeTextBox(tb.id);
+  });
+
+  const resz = document.createElement('div');
+  resz.className = 'tbox-resize';
+  let resizing = false, rsX = 0, rsW = 0;
+  resz.addEventListener('pointerdown', e => {
+    e.stopPropagation(); e.preventDefault();
+    resizing = true; rsX = e.clientX; rsW = tb.w;
+    resz.setPointerCapture(e.pointerId);
+  });
+  resz.addEventListener('pointermove', e => {
+    if (!resizing) return;
+    tb.w = Math.max(60, rsW + (e.clientX - rsX));
+    wrap.style.width = tb.w + 'px';
+    debouncedSave();
+  });
+  resz.addEventListener('pointerup', () => { resizing = false; });
+
+  wrap.appendChild(inner);
+  wrap.appendChild(del);
+  wrap.appendChild(resz);
+  tb.el = wrap;
+
+  // ── Unified pointer handler on the wrap ──────────────────────
+  // tb.x / tb.y are field-relative (relative to #field-wrap top-left).
+  // We convert clientX/Y using the fieldWrap bounding rect each time.
+  let tbDrag    = false;
+  let tbDX      = 0, tbDY = 0;
+  let tbDownX   = 0, tbDownY = 0;
+  let tbLastTap = 0;
+  let moved     = false;
+
+  wrap.addEventListener('pointerdown', e => {
+    if (e.target === del || e.target === resz) return;
+    e.stopPropagation();
+    e.preventDefault();
+
+    const now = Date.now();
+    const fw  = fieldWrap.getBoundingClientRect();
+
+    // Double-tap → open edit modal (no drag)
+    if (now - tbLastTap < 380) {
+      tbLastTap = 0;
+      editTextBox(tb);
+      return;
+    }
+    tbLastTap = now;
+
+    // Single-tap: select + prepare drag
+    selectTextBox(tb);
+    tbDrag  = true;
+    moved   = false;
+    tbDownX = e.clientX;
+    tbDownY = e.clientY;
+    // offset from text-box origin to pointer, in field-relative coords
+    tbDX = e.clientX - fw.left - tb.x;
+    tbDY = e.clientY - fw.top  - tb.y;
+    wrap.setPointerCapture(e.pointerId);
+  });
+
+  wrap.addEventListener('pointermove', e => {
+    if (!tbDrag) return;
+    if (Math.hypot(e.clientX - tbDownX, e.clientY - tbDownY) > 4) moved = true;
+    if (!moved) return;
+    const fw = fieldWrap.getBoundingClientRect();
+    tb.x = e.clientX - fw.left - tbDX;
+    tb.y = e.clientY - fw.top  - tbDY;
+    wrap.style.left = tb.x + 'px';
+    wrap.style.top  = tb.y + 'px';
+    debouncedSave();
+  });
+
+  wrap.addEventListener('pointerup', e => {
+    tbDrag = false;
+    // Single tap (no move) on an already-selected box → keep selected; on
+    // a different box → selectTextBox handled at pointerdown already.
+  });
+
+  wrap.addEventListener('pointercancel', () => { tbDrag = false; });
+
+  textLayer.appendChild(wrap);
+}
+function selectTextBox(tb) {
+  document.querySelectorAll('.tbox-wrap').forEach(w=>w.classList.remove('selected'));
+  if(tb){tb.el.classList.add('selected');selectedTB=tb;}else selectedTB=null;
+}
+function removeTextBox(id) {
+  const i=textBoxes.findIndex(t=>t.id===id);
+  if(i===-1)return;
+  textBoxes[i].el.remove(); textBoxes.splice(i,1); debouncedSave();
+}
+function editTextBox(tb){openModal('edit-text',tb.id,tb.text,null,tb);}
+
+// Deselect any selected text box when the bare field is tapped.
+// Text box wraps sit above cHit in z-order, so cHit only receives events on
+// empty field areas — tapping a text box never reaches this listener.
+cHit.addEventListener('pointerdown', () => {
+  if (selectedTB) selectTextBox(null);
+}, { passive: true });
+
+// ════════════════════════════════════════════════
+// Pointer input
+// ════════════════════════════════════════════════
+function getPos(e) {
+  const r=cHit.getBoundingClientRect();
+  const s=e.touches?e.touches[0]:e;
+  return {x:(s.clientX-r.left)*(W/r.width), y:(s.clientY-r.top)*(H/r.height)};
+}
+function hitPlayer(x,y) {
+  const ssz=skillSz()*1.3;
+  if(S.defenseOn) for(let i=S.defPlayers.length-1;i>=0;i--)
+    if(Math.hypot(S.defPlayers[i].x-x,S.defPlayers[i].y-y)<ssz) return S.defPlayers[i];
+  const sk=S.players.filter(p=>p.type==='skill');
+  for(let i=sk.length-1;i>=0;i--)
+    if(Math.hypot(sk[i].x-x,sk[i].y-y)<ssz) return sk[i];
+  return null;
+}
+function hitOLZone(x,y) {
+  return S.players.filter(p=>p.type==='OL').some(p=>Math.hypot(p.x-x,p.y-y)<olSz()*2.2);
+}
+
+cHit.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  const {x,y}=getPos(e); isDown=true;
+  const now=Date.now(), key=`${Math.round(x/30)}_${Math.round(y/30)}`;
+  if(lastTap[key]&&now-lastTap[key]<380){
+    const p=hitPlayer(x,y);
+    if(p){setTool('select');dragP=p;dragOX=x-p.x;dragOY=y-p.y;}
+    lastTap[key]=0; return;
+  }
+  lastTap[key]=now;
+  if(tool==='select'){
+    const p=hitPlayer(x,y);
+    if(p){dragP=p;dragOX=x-p.x;dragOY=y-p.y;}
+    else if(hitOLZone(x,y)){olDragging=true;olDragStartX=x;olOffsetX=olCenterX;}
+  }else if(tool==='draw'){
+    const snap=colorForStart(x,y);
+    if(snap!==null){drawColor=snap;syncDots(snap);}
+    curPath=[{x,y}];
+  }else if(tool==='erase'){eraseNear(x,y);}
+});
+
+cHit.addEventListener('pointermove',e=>{
+  if(!isDown)return; e.preventDefault();
+  const {x,y}=getPos(e);
+  if(tool==='select'){
+    if(dragP){
+      let newY=y-dragOY;
+      if(S.defPlayers.includes(dragP)){const los=losY(),dsz=defSz();if(newY+dsz>los)newY=los-dsz-1;}
+      dragP.x=x-dragOX; dragP.y=newY; drawPlayers();
+    }else if(olDragging){olCenterX=olOffsetX+(x-olDragStartX);repositionOL();drawPlayers();}
+  }else if(tool==='draw'){curPath.push({x,y});drawPaths();}
+  else if(tool==='erase'){eraseNear(x,y);}
+});
+function pointerUp(){
+  isDown=false;
+  if(tool==='draw'&&curPath.length>1){
+    paths.push({points:[...curPath],color:drawColor,style:lineStyle,width:2.5});
+    curPath=[]; drawPaths();
+  }
+  dragP=null; olDragging=false; drawPlayers(); debouncedSave();
+}
+cHit.addEventListener('pointerup',pointerUp);
+cHit.addEventListener('pointercancel',pointerUp);
+
+function eraseNear(x,y){
+  const r=28;
+  paths=paths.filter(path=>{
+    for(const pt of path.points) if(Math.hypot(pt.x-x,pt.y-y)<r) return false;
+    return true;
+  });
+  drawPaths();
+}
+
+// ════════════════════════════════════════════════
+// Tool buttons
+// ════════════════════════════════════════════════
+function setTool(t){
+  tool=t;
+  document.querySelectorAll('#toolbar button').forEach(b=>b.classList.remove('active'));
+  const btn=document.getElementById('btn-'+t); if(btn)btn.classList.add('active');
+  updateDefBtn();
+  cHit.style.cursor=t==='draw'?'crosshair':t==='erase'?'cell':'default';
+  document.getElementById('status').textContent={
+    select:'Double-tap any player to move • drag OL left/right',
+    draw:'Lines snap to player color from start point; otherwise uses selected color',
+    erase:'Swipe over lines to erase'
+  }[t]||'';
+}
+function updateDefBtn(){
+  const b=document.getElementById('btn-toggle-defense');
+  b.textContent=S.defenseOn?'🛡 Defense On':'🛡 Defense Off';
+  b.classList.toggle('active',S.defenseOn);
+}
+
+document.getElementById('btn-select').onclick=()=>setTool('select');
+document.getElementById('btn-draw').onclick=()=>setTool('draw');
+document.getElementById('btn-erase').onclick=()=>setTool('erase');
+document.getElementById('btn-clear-draw').onclick=()=>{paths=[];curPath=[];drawPaths();};
+document.getElementById('btn-toggle-defense').onclick=()=>{
+  S.defenseOn=!S.defenseOn;
+  if(S.defenseOn&&S.defPlayers.length===0)S.defPlayers=getDefLayout();
+  drawDefense();updateDefBtn();persistAll();
+};
+document.getElementById('btn-reset-defense').onclick=()=>{resetDefensePositions();drawDefense();};
+document.querySelectorAll('.color-dot').forEach(dot=>{
+  dot.addEventListener('pointerdown',e=>{e.stopPropagation();drawColor=dot.dataset.color;syncDots(drawColor);});
+});
+document.getElementById('line-style').addEventListener('change',function(){lineStyle=this.value;});
+document.getElementById('btn-add-text').onclick=()=>openModal('add-text');
+
+// Phone sidebar toggle
+const sidebarEl  =document.getElementById('sidebar');
+const sidebarOvly=document.getElementById('sidebar-overlay');
+const toggleBtn  =document.getElementById('btn-sidebar-toggle');
+// Show toggle button only on small screens via CSS — hide on larger via media query
+const mq=window.matchMedia('(max-width:599px)');
+function applyMQ(){toggleBtn.style.display=mq.matches?'flex':'none';}
+mq.addEventListener('change',applyMQ); applyMQ();
+toggleBtn.addEventListener('click',()=>{
+  sidebarEl.classList.toggle('open');
+  sidebarOvly.classList.toggle('open');
+});
+sidebarOvly.addEventListener('click',()=>{
+  sidebarEl.classList.remove('open');
+  sidebarOvly.classList.remove('open');
+});
+
+// ════════════════════════════════════════════════
+// Canvas state capture / restore
+// ════════════════════════════════════════════════
+function captureCanvas(){
+  return {
+    players:   JSON.parse(JSON.stringify(S.players)),
+    defPlayers:JSON.parse(JSON.stringify(S.defPlayers)),
+    defenseOn: S.defenseOn, olCenterX,
+    paths:     JSON.parse(JSON.stringify(paths)),
+    textBoxes: textBoxes.map(t=>({id:t.id,text:t.text,fontSize:t.fontSize,color:t.color,x:t.x,y:t.y,w:t.w}))
+  };
+}
+function restoreCanvas(data){
+  S.players   =data.players;
+  S.defPlayers=data.defPlayers||[];
+  S.defenseOn =data.defenseOn!==undefined?data.defenseOn:true;
+  olCenterX   =data.olCenterX||0;
+  paths       =data.paths||[]; curPath=[];
+  textBoxes.forEach(tb=>{if(tb.el)tb.el.remove();}); textBoxes=[];
+  (data.textBoxes||[]).forEach(t=>addTextBox(t.text,t.fontSize,t.color,t.x,t.y,t.w));
+  updateDefBtn(); drawPaths(); drawPlayers();
+}
+
+// ════════════════════════════════════════════════
+// localStorage — migrates fpd_v5 → fpd_v6
+// ════════════════════════════════════════════════
+const SK='fpd_v6', SK_OLD='fpd_v5';
+function persistAll(){
+  try{
+    localStorage.setItem(SK,JSON.stringify({
+      folders:S.folders, plays:S.plays, activePlay:S.activePlay,
+      openFolders:[...openSet()], defenseOn:S.defenseOn
+    }));
+  }catch(e){}
+}
+function flashSave(){
+  const el=document.getElementById('save-ind');
+  el.classList.add('show'); clearTimeout(el._t);
+  el._t=setTimeout(()=>el.classList.remove('show'),1800);
+}
+function loadAll(){
+  try{
+    let raw=localStorage.getItem(SK);
+    if(!raw) raw=localStorage.getItem(SK_OLD); // migrate from old version
+    if(!raw) return false;
+    const d=JSON.parse(raw);
+    if(d.folders)  S.folders=d.folders;
+    if(d.plays)    S.plays=d.plays;
+    S.activePlay  =d.activePlay||null;
+    S.openFolders =d.openFolders||[];
+    if(d.defenseOn!==undefined) S.defenseOn=d.defenseOn;
+    persistAll(); // write to new key if migrated
+    return true;
+  }catch(e){return false;}
+}
+let saveTimer=null;
+function debouncedSave(){clearTimeout(saveTimer);saveTimer=setTimeout(persistAll,1200);}
+function openSet(){
+  if(!(S.openFolders instanceof Set)) S.openFolders=new Set(S.openFolders||[]);
+  return S.openFolders;
+}
+
+// ════════════════════════════════════════════════
+// Context menu
+// ════════════════════════════════════════════════
+const ctxMenu=document.getElementById('ctx-menu');
+function showCtx(e,type,id,name,extra){
+  e.stopPropagation(); e.preventDefault(); ctxMenu.innerHTML='';
+  const addBtn=(label,cls,cb)=>{
+    const b=document.createElement('button'); b.textContent=label; if(cls)b.className=cls;
+    b.addEventListener('pointerdown',ev=>{ev.stopPropagation();closeCtx();cb();});
+    ctxMenu.appendChild(b);
+  };
+  const sep=()=>{const d=document.createElement('div');d.className='ctx-sep';ctxMenu.appendChild(d);};
+  if(type==='folder'){
+    addBtn('Rename',       null,         ()=>openModal('rename-folder',id,name));
+    addBtn('Add Sub-folder',null,        ()=>openModal('new-subfolder','','',id));
+    addBtn('Move to…',     null,         ()=>openModal('move-folder',id,name,null,{currentParent:extra}));
+    sep();
+    addBtn('Delete Folder','ctx-danger', ()=>openModal('delete-folder',id,name));
+  }else if(type==='play'){
+    addBtn('Rename',       null,         ()=>openModal('rename-play',id,name));
+    addBtn('Move to…',     null,         ()=>openModal('move-play',id,name));
+    sep();
+    addBtn('Delete Play',  'ctx-danger', ()=>openModal('delete-play',id,name));
+  }
+  const src=e.touches?e.touches[0]:e;
+  ctxMenu.style.display='block';
+  const mw=ctxMenu.offsetWidth, mh=ctxMenu.offsetHeight;
+  const x=Math.min(src.clientX, window.innerWidth -mw-10);
+  const y=Math.min(src.clientY, window.innerHeight-mh-10);
+  ctxMenu.style.left=x+'px'; ctxMenu.style.top=y+'px';
+}
+function closeCtx(){ctxMenu.style.display='none';}
+document.addEventListener('pointerdown',e=>{if(!ctxMenu.contains(e.target))closeCtx();});
+
+// ════════════════════════════════════════════════
+// Modal
+// ════════════════════════════════════════════════
+let mMode='',mTarget='',mExtra='',mExtraObj=null;
+function openModal(mode,target,currentName,extra,extraObj){
+  mMode=mode; mTarget=target||''; mExtra=extra||''; mExtraObj=extraObj||null;
+  const mi =document.getElementById('modal-input');
+  const mt =document.getElementById('modal-title');
+  const mc =document.getElementById('modal-ok');
+  const ms1=document.getElementById('modal-sel1');
+  const ms2=document.getElementById('modal-sel2');
+  const mta=document.getElementById('modal-textarea');
+  const mto=document.getElementById('modal-text-opts');
+  const mmr=document.getElementById('modal-move-row');
+  // Reset
+  mi.style.display=''; ms1.style.display='none'; ms2.style.display='none';
+  mta.style.display='none'; mto.style.display='none'; mmr.style.display='none';
+  mi.readOnly=false; mc.textContent='OK'; mc.className='btn-ok';
+  const allOpts=(excl)=>buildFolderOptions(null,0,excl);
+
+  if(mode==='save-play'){
+    mt.textContent='Save Play'; mi.placeholder='Play name…'; mi.value='';
+    ms1.innerHTML=allOpts().map(o=>`<option value="${o.id}">${o.label}</option>`).join('');
+    ms1.style.display=''; mc.textContent='Save';
+  }else if(mode==='new-folder'){
+    mt.textContent='New Folder'; mi.placeholder='Folder name…'; mi.value=''; mc.textContent='Create';
+  }else if(mode==='new-subfolder'){
+    mt.textContent='New Sub-folder'; mi.placeholder='Sub-folder name…'; mi.value=''; mc.textContent='Create';
+  }else if(mode==='rename-folder'){
+    mt.textContent='Rename Folder'; mi.placeholder='New name…'; mi.value=currentName||''; mc.textContent='Rename';
+  }else if(mode==='rename-play'){
+    mt.textContent='Rename Play'; mi.placeholder='New name…'; mi.value=currentName||''; mc.textContent='Rename';
+  }else if(mode==='move-folder'){
+    mt.textContent='Move Folder to…'; mi.style.display='none';
+    mmr.style.display='';
+    ms2.innerHTML=`<option value="">— Top level —</option>`+allOpts(target).map(o=>`<option value="${o.id}">${o.label}</option>`).join('');
+    ms2.style.display=''; mc.textContent='Move';
+  }else if(mode==='move-play'){
+    mt.textContent='Move Play to…'; mi.style.display='none';
+    mmr.style.display='';
+    ms2.innerHTML=allOpts().map(o=>`<option value="${o.id}">${o.label}</option>`).join('');
+    ms2.style.display=''; mc.textContent='Move';
+  }else if(mode==='delete-folder'){
+    mt.textContent='Delete Folder'; mi.value=`Delete "${currentName}"?`; mi.readOnly=true;
+    mc.textContent='Delete'; mc.className='btn-danger';
+  }else if(mode==='delete-play'){
+    mt.textContent='Delete Play'; mi.value=`Delete "${currentName}"?`; mi.readOnly=true;
+    mc.textContent='Delete'; mc.className='btn-danger';
+  }else if(mode==='add-text'){
+    mt.textContent='Add Text Box'; mi.style.display='none';
+    mta.style.display=''; mta.value=''; mto.style.display='flex'; mc.textContent='Add';
+  }else if(mode==='edit-text'){
+    mt.textContent='Edit Text Box'; mi.style.display='none';
+    mta.style.display='';
+    const tb=extraObj; mta.value=tb?tb.text:'';
+    mto.style.display='flex';
+    if(tb){
+      document.getElementById('modal-font-size').value=String(tb.fontSize);
+      document.getElementById('modal-text-color').value=tb.color;
+    }
+    mc.textContent='Update';
+  }
+  document.getElementById('modal-bg').classList.add('open');
+  setTimeout(()=>{
+    mi.readOnly=false;
+    if(mode==='add-text'||mode==='edit-text') mta.focus();
+    else if(mi.style.display!=='none'){ mi.focus(); if(mi.value)mi.select(); }
+  },150);
+}
+
+function buildFolderOptions(pid,depth,excludeId){
+  let out=[];
+  S.folders.filter(f=>(f.parentId||null)===(pid||null)&&f.id!==excludeId).forEach(f=>{
+    out.push({id:f.id,label:'\u00a0\u00a0'.repeat(depth)+f.name});
+    out=out.concat(buildFolderOptions(f.id,depth+1,excludeId));
+  });
+  return out;
+}
+
+document.getElementById('modal-cancel').onclick=()=>{
+  document.getElementById('modal-input').readOnly=false;
+  document.getElementById('modal-bg').classList.remove('open');
+};
+document.getElementById('modal-ok').onclick=()=>{
+  const val  =document.getElementById('modal-input').value.trim();
+  const tval =document.getElementById('modal-textarea').value.trim();
+  const sel1 =document.getElementById('modal-sel1').value;
+  const sel2 =document.getElementById('modal-sel2').value;
+  const fSize=parseInt(document.getElementById('modal-font-size').value)||18;
+  const fClr =document.getElementById('modal-text-color').value||'#ffffff';
+  document.getElementById('modal-input').readOnly=false;
+  document.getElementById('modal-bg').classList.remove('open');
+
+  if(mMode==='save-play'){
+    if(!val)return;
+    const id='p'+Date.now();
+    S.plays.push({id,name:val,folderId:sel1,data:captureCanvas()});
+    S.activePlay=id; openSet().add(sel1);
+  }else if(mMode==='new-folder'){
+    if(!val)return;
+    const id='f'+Date.now(); S.folders.push({id,name:val,parentId:null}); openSet().add(id);
+  }else if(mMode==='new-subfolder'){
+    if(!val)return;
+    const id='f'+Date.now(); S.folders.push({id,name:val,parentId:mExtra||null});
+    openSet().add(mExtra); openSet().add(id);
+  }else if(mMode==='rename-folder'){
+    if(!val)return; const f=S.folders.find(f=>f.id===mTarget); if(f)f.name=val;
+  }else if(mMode==='rename-play'){
+    if(!val)return; const p=S.plays.find(p=>p.id===mTarget); if(p)p.name=val;
+  }else if(mMode==='move-folder'){
+    const f=S.folders.find(f=>f.id===mTarget); if(f)f.parentId=sel2||null;
+  }else if(mMode==='move-play'){
+    const p=S.plays.find(p=>p.id===mTarget);
+    if(p){p.folderId=sel2;openSet().add(sel2);}
+  }else if(mMode==='delete-folder'){
+    deleteFolderTree(mTarget);
+  }else if(mMode==='delete-play'){
+    S.plays=S.plays.filter(p=>p.id!==mTarget);
+    if(S.activePlay===mTarget)S.activePlay=null;
+  }else if(mMode==='add-text'){
+    if(!tval)return;
+    addTextBox(tval,fSize,fClr,W*0.3,H*0.4); debouncedSave(); return;
+  }else if(mMode==='edit-text'){
+    const tb=mExtraObj;
+    if(tb){
+      tb.text=tval; tb.fontSize=fSize; tb.color=fClr;
+      tb.el.querySelector('.tbox-inner').style.fontSize=fSize+'px';
+      tb.el.querySelector('.tbox-inner').style.color=fClr;
+      tb.el.querySelector('.tbox-inner').textContent=tval;
+    }
+    debouncedSave(); return;
+  }
+  renderSidebar(); persistAll(); flashSave();
+};
+function deleteFolderTree(id){
+  S.plays=S.plays.filter(p=>p.folderId!==id);
+  openSet().delete(id);
+  S.folders.filter(f=>f.parentId===id).forEach(c=>deleteFolderTree(c.id));
+  S.folders=S.folders.filter(f=>f.id!==id);
+  if(!S.plays.find(p=>p.id===S.activePlay))S.activePlay=null;
+}
+
+// ════════════════════════════════════════════════
+// Sidebar
+// ════════════════════════════════════════════════
+function renderSidebar(){
+  const fl=document.getElementById('folders-list');
+  fl.innerHTML=''; renderLevel(fl,null,0);
+}
+function renderLevel(container,parentId,depth){
+  const ofs=openSet();
+  S.folders.filter(f=>(f.parentId||null)===(parentId||null)).forEach(folder=>{
+    const plays  =S.plays.filter(p=>p.folderId===folder.id);
+    const subs   =S.folders.filter(f=>(f.parentId||null)===folder.id);
+    const hasKids=plays.length+subs.length>0;
+    const isOpen =ofs.has(folder.id);
+    const row=document.createElement('div');
+    row.className='f-row '+(depth===0?'f-root':'f-sub');
+    row.style.paddingLeft=(depth*14+6)+'px';
+    row.innerHTML=`
+      <span class="f-chevron">${hasKids?(isOpen?'▾':'▸'):' '}</span>
+      <span class="f-icon">${isOpen?'📂':'📁'}</span>
+      <span class="f-name" title="${folder.name}">${folder.name}</span>
+      <span class="f-count">${hasKids?(plays.length+subs.length):''}</span>
+      <button class="f-menu-btn" title="Options">⋮</button>`;
+    ['f-chevron','f-icon','f-name','f-count'].forEach(cls=>{
+      row.querySelector('.'+cls).addEventListener('pointerdown',e=>{
+        e.stopPropagation();
+        if(!hasKids)return;
+        if(ofs.has(folder.id))ofs.delete(folder.id);else ofs.add(folder.id);
+        renderSidebar();persistAll();
+      },{passive:true});
+    });
+    row.querySelector('.f-menu-btn').addEventListener('pointerdown',e=>{
+      e.stopPropagation();showCtx(e,'folder',folder.id,folder.name,folder.parentId);
+    });
+    container.appendChild(row);
+    if(isOpen){
+      renderLevel(container,folder.id,depth+1);
+      plays.forEach(play=>{
+        const prow=document.createElement('div');
+        prow.className='play-row'+(S.activePlay===play.id?' active':'');
+        prow.style.paddingLeft=((depth+1)*14+16)+'px';
+        prow.innerHTML=`<span class="play-rname" title="${play.name}">${play.name}</span><button class="play-menu-btn" title="Options">⋮</button>`;
+        prow.querySelector('.play-rname').addEventListener('pointerdown',e=>{
+          e.stopPropagation();
+          S.activePlay=play.id;restoreCanvas(play.data);renderSidebar();persistAll();
+        },{passive:true});
+        prow.querySelector('.play-menu-btn').addEventListener('pointerdown',e=>{
+          e.stopPropagation();showCtx(e,'play',play.id,play.name);
+        });
+        container.appendChild(prow);
+      });
+    }
+  });
+}
+
+document.getElementById('btn-save-play').onclick=()=>openModal('save-play');
+document.getElementById('btn-add-folder').onclick=()=>openModal('new-folder');
+document.getElementById('btn-new-play').onclick=()=>{
+  S.activePlay=null;paths=[];curPath=[];olCenterX=0;
+  textBoxes.forEach(tb=>{if(tb.el)tb.el.remove();}); textBoxes=[];
+  S.defenseOn=true; S.defPlayers=[];
+  initPlayers();drawField();drawPaths();drawPlayers();
+  updateDefBtn();renderSidebar();
+};
+
+// ── ResizeObserver ────────────────────────────────
+new ResizeObserver(()=>{
+  resize();
+  if(S.players.length===0){initPlayers();return;}
+  repositionOL();drawField();drawPaths();drawPlayers();
+}).observe(fieldWrap);
+
+// ── Boot ──────────────────────────────────────────
+(function boot(){
+  resize();
+  const restored=loadAll();
+  if(!restored) S.openFolders=new Set(['f1']);
+  else if(!(S.openFolders instanceof Set)) S.openFolders=new Set(S.openFolders||[]);
+  if(S.activePlay){
+    const play=S.plays.find(p=>p.id===S.activePlay);
+    if(play) restoreCanvas(play.data);
+    else{S.activePlay=null;initPlayers();}
+  }else{initPlayers();}
+  renderSidebar();setTool('select');updateDefBtn();
+})();
+</script>
+</body>
+</html>
